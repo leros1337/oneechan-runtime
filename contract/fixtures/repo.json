@@ -4,5 +4,6 @@
     "badgeLabel": "Example Repo",
     "signingKeyFingerprint": "9add655a",
     "website": "https://example.github.io",
-    "isLegacy": false
+    "isLegacy": false,
+    "enabled": true
 }
