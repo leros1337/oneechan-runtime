@@ -1,9 +1,17 @@
-# gitleaks (`gitleaks git .`, and the app repo's pre-commit hook): the default rules, minus values that are public by
-# design.
+# betterleaks 2 (`betterleaks git -c .gitleaks.toml .`, and the app repo's pre-commit hook): the default rules, minus
+# values that are public by design. A finding the filter is true for is dropped.
+minVersion = "2.0.0"
+
+filter = '''
+// Extension signing-key fingerprints: the SHA-256 of a repo's public signing certificate, published in its repo.json and
+// kept in backups.
+matchesAny(finding["line"], [`signingKey(Fingerprint)?"?\s*[:=]`])
+// Android's View.AUTOFILL_HINT_PASSWORD and its kind.
+|| matchesAny(finding["line"], [`public static final String AUTOFILL_HINT_\w+ = "[A-Za-z]+";`])
+// The Android API's list of constants (KEY_PASSWORD = "password").
+|| (matchesAny(attributes["path"], [`(?:^|/)android-stubs/api/current\.txt$`])
+    && matchesAny(finding["line"], [`^\s*field (?:@Deprecated )?public static final (?:String|int) `]))
+'''
+
 [extend]
 useDefault = true
-
-[[allowlists]]
-description = "Extension signing-key fingerprints: the SHA-256 of a repo's public signing certificate, published in its repo.json and kept in backups"
-regexTarget = "line"
-regexes = ['''signingKey(Fingerprint)?"?\s*[:=]''']
