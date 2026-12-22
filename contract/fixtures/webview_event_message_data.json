@@ -1,0 +1,12 @@
+{
+    "viewId": "v1",
+    "event": {
+        "type": "message",
+        "listener": "bridge",
+        "world": "",
+        "dataBase64": "AQID",
+        "sourceOrigin": "null",
+        "isMainFrame": false,
+        "frame": "f2"
+    }
+}

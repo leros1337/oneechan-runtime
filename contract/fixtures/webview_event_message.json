@@ -1,0 +1,12 @@
+{
+    "viewId": "v1",
+    "event": {
+        "type": "message",
+        "listener": "bridge",
+        "world": "w1",
+        "text": "hello",
+        "sourceOrigin": "https://site.test",
+        "isMainFrame": true,
+        "frame": "f1"
+    }
+}

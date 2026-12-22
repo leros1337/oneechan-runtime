@@ -1,0 +1,8 @@
+{
+    "viewId": "v1",
+    "command": {
+        "type": "postMessage",
+        "frame": "f1",
+        "message": "{\"ok\":true}"
+    }
+}

@@ -15,7 +15,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  *
- * Modified for Oneechan (from de.femtopedia.dex2jar:dex-ir 2.4.38): do not fold `new-instance A` + `invoke-direct B.<init>` into `new B(...)` when
+ * Modified for Oneechan (from de.femtopedia.dex2jar:dex-ir 2.4.39): do not fold `new-instance A` + `invoke-direct B.<init>` into `new B(...)` when
  * A != B. R8 inlines trivial constructors, leaving e.g. `new-instance Lz;` followed by
  * `invoke-direct Ljava/lang/Object;-><init>()V`; upstream folding used the constructor owner as
  * the instantiated type and produced a plain `java.lang.Object`, losing the real class.

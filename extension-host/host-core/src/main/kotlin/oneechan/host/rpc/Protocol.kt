@@ -444,7 +444,7 @@ data class HeadersDto(
 
 /**
  * `source.related` (params [MangaParams]): Komikku's related titles from the source website, as
- * upstream's extension-lib 1.6 declares them on `CatalogueSource`. [supported]: the extension lists
+ * extension-lib 1.6 declares them on `CatalogueSource`. [supported]: the extension lists
  * related titles itself (`supportsRelatedMangas`), and [mangas] is that list (without the entry).
  * [disabled] (`disableRelatedMangas`): show none at all. [searchDisabled]
  * (`disableRelatedMangasBySearch`): the extension asks apps not to look for them by searching.
@@ -695,6 +695,16 @@ sealed class WebViewCommandDto {
     data class Evaluate(
         val requestId: Long,
         val script: String,
+        /** The frame of a [WebViewEventDto.Message] to run in, in the listener's world; null: the main frame's page. */
+        val frame: String? = null,
+    ) : WebViewCommandDto()
+
+    /** Answers a page's message: the listener object in [frame] ([WebViewEventDto.Message.frame]) gets a `message` event. */
+    @Serializable
+    @SerialName("postMessage")
+    data class PostMessage(
+        val frame: String,
+        val message: String,
     ) : WebViewCommandDto()
 
     /**
@@ -750,6 +760,41 @@ data class WebViewConfigDto(
     val supportMultipleWindows: Boolean = false,
     /** The WebChromeClient overrides onCreateWindow. */
     val createWindow: Boolean = false,
+    /** Scripts for every document whose origin matches, in this order, after the [messageListeners]. */
+    val userScripts: List<WebViewUserScriptDto> = emptyList(),
+    /** `window[name]` objects with postMessage, onmessage and addEventListener. */
+    val messageListeners: List<WebViewMessageListenerDto> = emptyList(),
+    /** Headers for requests to matching origins. */
+    val requestHeaders: List<WebViewRequestHeaderDto> = emptyList(),
+)
+
+/**
+ * Origin rules are `*` or `scheme://host[:port]` in lower case, without the scheme's default port; a
+ * host of `*.site.test` matches its subdomains, not `site.test`. A script world is the name of an
+ * isolated world, or "" for the page's own.
+ */
+@Serializable
+data class WebViewUserScriptDto(
+    val source: String,
+    val originRules: List<String>,
+    /** Once the document is parsed; else before its first script. */
+    val atDocumentEnd: Boolean = false,
+    val world: String = "",
+)
+
+/** The page's messages arrive as [WebViewEventDto.Message]. See [WebViewUserScriptDto] for the rules and worlds. */
+@Serializable
+data class WebViewMessageListenerDto(
+    val name: String,
+    val originRules: List<String>,
+    val world: String = "",
+)
+
+@Serializable
+data class WebViewRequestHeaderDto(
+    val name: String,
+    val value: String,
+    val originRules: List<String>,
 )
 
 @Serializable
@@ -814,6 +859,23 @@ sealed class WebViewEventDto {
     data class EvaluateResult(
         val requestId: Long,
         val value: String? = null,
+    ) : WebViewEventDto()
+
+    /**
+     * The page called postMessage on the listener object [listener] of [world]: with a string ([text]) or an
+     * ArrayBuffer ([dataBase64]). [sourceOrigin] is the frame's origin ("null" when opaque); [frame] names the
+     * frame's document for [WebViewCommandDto.PostMessage] and [WebViewCommandDto.Evaluate].
+     */
+    @Serializable
+    @SerialName("message")
+    data class Message(
+        val listener: String,
+        val world: String = "",
+        val text: String? = null,
+        val dataBase64: String? = null,
+        val sourceOrigin: String,
+        val isMainFrame: Boolean,
+        val frame: String,
     ) : WebViewEventDto()
 
     @Serializable

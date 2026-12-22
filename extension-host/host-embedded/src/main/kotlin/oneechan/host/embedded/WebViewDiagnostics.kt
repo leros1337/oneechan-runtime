@@ -10,6 +10,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.completeWith
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
@@ -21,16 +22,21 @@ import kotlinx.serialization.json.jsonPrimitive
 import oneechan.host.platform.WebViewBackends
 import oneechan.host.rpc.RpcRequest
 import oneechan.host.rpc.RpcResponse
+import org.chromium.support_lib_boundary.WebViewProviderFactoryBoundaryInterface
+import org.chromium.support_lib_glue.SupportLibReflectionUtil
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import java.lang.reflect.InvocationHandler
+import java.lang.reflect.Proxy
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 
 /**
  * `debug.webViewSelfTest {origin?}`: android.webkit.WebView end to end on the app's WKWebViews, the
- * way extensions use it: upstream's getLocalStorage (LibGroup's token: loadDataWithBaseURL, then
+ * way extensions use it: reading local storage (LibGroup's token: loadDataWithBaseURL, then
  * evaluateJavascript on onPageFinished) after a page of the same origin stored a value, and a page
- * calling an addJavascriptInterface object and the console. No network: documents are loaded as data
+ * calling an addJavascriptInterface object and the console, and the support library's scripts, isolated
+ * worlds and messages with their replies. No network: documents are loaded as data
  * with [origin] (default `https://oneechan.invalid`) as their URL. For the macOS JNI tests and
  * on-device diagnostics.
  */
@@ -68,7 +74,7 @@ internal object WebViewDiagnostics {
             runWebView(origin, html) { _, url, done -> done.complete("finished $url") }
         }
         step("getLocalStorage") {
-            // upstream core/.../utils/WebView.kt getLocalStorage, as LibGroup calls it for its token.
+            // Local storage as LibGroup reads it for its token.
             val value =
                 runWebView(origin, """<link rel="icon" href="data:,">""") { view, _, done ->
                     view.evaluateJavascript("localStorage.getItem(${Json.encodeToString(KEY)})") { done.complete(Json.decodeFromString<String?>(it).toString()) }
@@ -106,6 +112,7 @@ internal object WebViewDiagnostics {
             check(logged == "WARNING selftest 1") { "console got $logged" }
             "$message; $logged"
         }
+        step("supportLibrary") { supportLibrary(origin) }
 
         val result =
             JsonObject(
@@ -118,7 +125,96 @@ internal object WebViewDiagnostics {
         return RpcResponse(request.id, result = result)
     }
 
-    /** A WebView on the main Looper (upstream's runWebView): loads [html] at [origin], completes in onPageFinished. */
+    // What an extension's copy of the support library's boundary interfaces has of these.
+    private interface Provider {
+        fun getJavaScriptWorld(name: String): Int
+
+        fun addJavaScriptOnEvent(
+            script: String,
+            rules: Array<String>,
+            event: Int,
+            world: String,
+        ): InvocationHandler
+
+        fun addWebMessageListener(
+            name: String,
+            rules: Array<String>,
+            listener: InvocationHandler,
+            world: String,
+        )
+    }
+
+    private interface Reply {
+        fun postMessage(message: String)
+
+        fun executeJavaScript(
+            script: String,
+            callback: InvocationHandler,
+        )
+    }
+
+    private inline fun <reified T> InvocationHandler.boundary(): T = Proxy.newProxyInstance(WebViewDiagnostics::class.java.classLoader, arrayOf(T::class.java), this) as T
+
+    /** A script in an isolated world posts to the extension, gets its reply and runs one more script for it. */
+    private suspend fun supportLibrary(origin: String): String {
+        val replies = LinkedBlockingQueue<Reply>()
+        val messages = LinkedBlockingQueue<String>()
+        val listener =
+            InvocationHandler { _, method, args ->
+                when (method.name) {
+                    "getSupportedFeatures" -> arrayOf("WEB_MESSAGE_LISTENER", "WEB_MESSAGE_ARRAY_BUFFER")
+                    "onPostMessage" -> {
+                        val message = (args[1] as InvocationHandler).boundary<WebMessage>()
+                        messages.add("${args[2]} ${message.getData()}")
+                        replies.add((args[4] as InvocationHandler).boundary())
+                        null
+                    }
+                    else -> null
+                }
+            }
+        val results = LinkedBlockingQueue<String>()
+        runWebView(
+            origin,
+            "<title>page</title>",
+            setup = { view ->
+                val factory = SupportLibReflectionUtil.createWebViewProviderFactory().boundary<WebViewProviderFactoryBoundaryInterface>()
+                val provider = factory.createWebView(view).boundary<Provider>()
+                provider.getJavaScriptWorld("selftest")
+                provider.addWebMessageListener("probe", arrayOf(origin), listener, "selftest")
+                provider.addJavaScriptOnEvent(
+                    "probe.onmessage = (event) => probe.postMessage(event.data + ' ' + document.title); probe.postMessage('ready')",
+                    arrayOf("*"),
+                    1,
+                    "selftest",
+                )
+            },
+        ) { _, _, done ->
+            // The page must live until the last answer; polled off the Looper, which delivers it.
+            Thread {
+                done.completeWith(
+                    runCatching {
+                        val ready = messages.poll(10, TimeUnit.SECONDS)
+                        check(ready == "$origin ready") { "listener got $ready" }
+                        val reply = replies.take()
+                        reply.postMessage("pong")
+                        val answer = messages.poll(10, TimeUnit.SECONDS)
+                        check(answer == "$origin pong page") { "reply got $answer" }
+                        reply.executeJavaScript("typeof probe") { _, method, args -> null.also { results.add("${method.name} ${args.last()}") } }
+                        val result = results.poll(10, TimeUnit.SECONDS)
+                        check(result == "onSuccess \"object\"") { "script got $result" }
+                        ""
+                    },
+                )
+            }.start()
+        }
+        return "answered in an isolated world"
+    }
+
+    private interface WebMessage {
+        fun getData(): String?
+    }
+
+    /** A WebView on the main Looper (as extensions do): loads [html] at [origin], completes in onPageFinished. */
     private suspend fun runWebView(
         origin: String,
         html: String,

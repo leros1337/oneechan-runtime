@@ -13,10 +13,13 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import org.chromium.support_lib_boundary.WebViewProviderFactoryBoundaryInterface
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import java.lang.reflect.InvocationHandler
+import java.lang.reflect.Proxy
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
@@ -111,7 +114,7 @@ class AppWebViewTest {
         assertEquals("app", WebViewBackends.name)
     }
 
-    /** What upstream's getLocalStorage (LibGroup's token) does: loadDataWithBaseURL, then evaluate on onPageFinished. */
+    /** How extensions read a site's local storage (LibGroup's token): loadDataWithBaseURL, then evaluate on onPageFinished. */
     @Test
     fun `local storage read through page finished and evaluateJavascript`() {
         val finished = CompletableFuture<Pair<String, Thread>>()
@@ -543,5 +546,242 @@ class AppWebViewTest {
         val creating = (host.next().second as WebViewCommand.Reload).config
         assertTrue(creating.supportMultipleWindows && creating.createWindow)
         onLooper { webView.destroy() }
+    }
+
+    // ---- Support library glue, as an extension with its own boundary interfaces reaches it ----
+
+    interface Provider {
+        fun addDocumentStartJavaScript(
+            script: String,
+            allowedOriginRules: Array<String>,
+        ): InvocationHandler
+
+        fun addJavaScriptOnEvent(
+            script: String,
+            allowedOriginRules: Array<String>,
+            event: Int,
+            worldName: String,
+        ): InvocationHandler
+
+        fun getJavaScriptWorld(worldName: String): Int
+
+        fun addWebMessageListener(
+            jsObjectName: String,
+            allowedOriginRules: Array<String>,
+            listener: InvocationHandler,
+        )
+
+        fun addWebMessageListener(
+            jsObjectName: String,
+            allowedOriginRules: Array<String>,
+            listener: InvocationHandler,
+            worldName: String,
+        )
+
+        fun removeWebMessageListener(jsObjectName: String)
+
+        fun getProfile(): InvocationHandler
+
+        fun setAudioMuted(muted: Boolean)
+    }
+
+    interface ScriptHandler {
+        fun remove()
+    }
+
+    interface Profile {
+        fun addOriginMatchedHeader(
+            name: String,
+            value: String,
+            rules: Set<String>,
+        )
+
+        fun clearOriginMatchedHeader(
+            name: String,
+            value: String?,
+        )
+
+        fun clearAllOriginMatchedHeaders()
+    }
+
+    interface Message {
+        fun getMessagePayload(): InvocationHandler
+    }
+
+    interface Payload {
+        fun getType(): Int
+
+        fun getAsString(): String?
+
+        fun getAsArrayBuffer(): ByteArray
+    }
+
+    interface Reply {
+        fun postMessage(message: String)
+
+        fun executeJavaScript(
+            script: String,
+            callback: InvocationHandler,
+        )
+    }
+
+    private inline fun <reified T> Any?.boundary(): T = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(T::class.java), this as InvocationHandler) as T
+
+    private fun factory(): WebViewProviderFactoryBoundaryInterface {
+        val glue = Class.forName("org.chromium.support_lib_glue.SupportLibReflectionUtil", false, WebView.getWebViewClassLoader())
+        return glue.getDeclaredMethod("createWebViewProviderFactory").invoke(null).boundary()
+    }
+
+    private fun provider(webView: WebView): Provider = factory().createWebView(webView).boundary()
+
+    @Test
+    fun `the support library reports what the app's WebViews can do`() {
+        val features = factory().supportedFeatures.toSet()
+        assertTrue(
+            features.containsAll(
+                listOf(
+                    "USER_AGENT_METADATA", "DOCUMENT_START_SCRIPT:1", "WEB_MESSAGE_LISTENER", "WEB_MESSAGE_ARRAY_BUFFER",
+                    "JS_INJECTION_IN_FRAME_AND_WORLD", "MULTI_PROFILE", "CUSTOM_REQUEST_HEADERS",
+                ),
+            ),
+        )
+        assertFalse("MUTE_AUDIO" in features)
+        val webView = newWebView()
+        assertThrows<UnsupportedOperationException> { provider(webView).setAudioMuted(true) }
+        onLooper { webView.destroy() }
+        assertThrows<UnsupportedOperationException> { provider(webView) }
+        host.connected = false
+        assertEquals(listOf("USER_AGENT_METADATA"), factory().supportedFeatures.toList())
+    }
+
+    @Test
+    fun `scripts go with the next navigation until they are removed`() {
+        val webView = newWebView()
+        val provider = provider(webView)
+        val first = provider.addDocumentStartJavaScript("a()", arrayOf("*")).boundary<ScriptHandler>()
+        provider.addDocumentStartJavaScript("a()", arrayOf("HTTPS://Site.test:443", "https://*.site.test:8443"))
+        assertThrows<IllegalArgumentException>("unregistered world") { provider.addJavaScriptOnEvent("b()", arrayOf("*"), 1, "w") }
+        provider.getJavaScriptWorld("w")
+        provider.addJavaScriptOnEvent("b()", arrayOf("*"), 1, "w")
+        assertThrows<IllegalArgumentException> { provider.addJavaScriptOnEvent("b()", arrayOf("*"), 7, "w") }
+
+        onLooper { webView.loadUrl("https://site.test/") }
+        val scoped = UserScriptSpec("a()", listOf("https://site.test", "https://*.site.test:8443"))
+        val end = UserScriptSpec("b()", listOf("*"), atDocumentEnd = true, world = "w")
+        assertEquals(listOf(UserScriptSpec("a()", listOf("*")), scoped, end), (host.next().second as WebViewCommand.Load).config.userScripts)
+
+        first.remove()
+        first.remove()
+        onLooper { webView.reload() }
+        assertEquals(listOf(scoped, end), (host.next().second as WebViewCommand.Reload).config.userScripts)
+        onLooper { webView.destroy() }
+    }
+
+    @Test
+    fun `web messages reach the listener on the Looper and are answered in their frame`() {
+        val webView = newWebView()
+        val provider = provider(webView)
+        val messages = LinkedBlockingQueue<Pair<List<Any?>, Reply>>()
+
+        fun listener() =
+            InvocationHandler { _, method, args ->
+                when (method.name) {
+                    "getSupportedFeatures" -> arrayOf("WEB_MESSAGE_LISTENER", "WEB_MESSAGE_ARRAY_BUFFER")
+                    "onPostMessage" -> {
+                        val payload = args[1].boundary<Message>().getMessagePayload().boundary<Payload>()
+                        val content = if (payload.getType() == 0) payload.getAsString() else payload.getAsArrayBuffer().toList()
+                        messages.add(listOf(args[0] === webView, content, args[2].toString(), args[3], Thread.currentThread() === looper.thread) to args[4].boundary())
+                        null
+                    }
+                    else -> null
+                }
+            }
+        provider.addWebMessageListener("bridge", arrayOf("https://site.test"), listener())
+        assertThrows<IllegalArgumentException>("the same object twice") { provider.addWebMessageListener("bridge", arrayOf("*"), listener()) }
+        assertThrows<IllegalArgumentException>("unregistered world") { provider.addWebMessageListener("bridge", arrayOf("*"), listener(), "w") }
+        provider.getJavaScriptWorld("w")
+        provider.addWebMessageListener("bridge", arrayOf("*"), listener(), "w")
+        onLooper { webView.loadUrl("https://site.test/") }
+        val (viewId, load) = host.next()
+        assertEquals(
+            listOf(MessageListenerSpec("bridge", listOf("https://site.test")), MessageListenerSpec("bridge", listOf("*"), "w")),
+            (load as WebViewCommand.Load).config.messageListeners,
+        )
+
+        AppWebViews.dispatch(viewId, WebViewEvent.Message("other", "", "lost", null, "https://site.test", true, "f0"))
+        AppWebViews.dispatch(viewId, WebViewEvent.Message("bridge", "", "hi", null, "https://site.test", true, "f1"))
+        AppWebViews.dispatch(viewId, WebViewEvent.Message("bridge", "w", null, byteArrayOf(1, 2), "null", false, "f2"))
+        val (seen, reply) = assertNotNull(messages.poll(5, TimeUnit.SECONDS))
+        assertEquals(listOf(true, "hi", "https://site.test", true, true), seen)
+        val (data, dataReply) = assertNotNull(messages.poll(5, TimeUnit.SECONDS))
+        assertEquals(listOf(true, listOf<Byte>(1, 2), "null", false, true), data)
+
+        reply.postMessage("pong")
+        assertEquals(WebViewCommand.PostMessage("f1", "pong"), host.next().second)
+        val results = LinkedBlockingQueue<String>()
+        val callback = InvocationHandler { _, method, args -> null.also { results.add("${method.name} ${args.last()}") } }
+        dataReply.executeJavaScript("1 + 1", callback)
+        dataReply.executeJavaScript("throw 1", callback)
+        val evaluate = host.next().second as WebViewCommand.Evaluate
+        assertEquals("1 + 1" to "f2", evaluate.script to evaluate.frame)
+        AppWebViews.dispatch(viewId, WebViewEvent.EvaluateResult(evaluate.requestId, "2"))
+        AppWebViews.dispatch(viewId, WebViewEvent.EvaluateResult((host.next().second as WebViewCommand.Evaluate).requestId, null))
+        assertEquals("onSuccess 2", results.poll(5, TimeUnit.SECONDS))
+        assertTrue(assertNotNull(results.poll(5, TimeUnit.SECONDS)).startsWith("onFailure"))
+
+        provider.removeWebMessageListener("bridge")
+        onLooper { webView.reload() }
+        assertEquals(listOf(MessageListenerSpec("bridge", listOf("*"), "w")), (host.next().second as WebViewCommand.Reload).config.messageListeners)
+        onLooper { webView.destroy() }
+    }
+
+    @Test
+    fun `origin matched headers belong to every WebView`() {
+        val first = newWebView()
+        val profile = provider(first).getProfile().boundary<Profile>()
+        try {
+            profile.addOriginMatchedHeader("X-Requested-With", "", setOf("*"))
+            profile.addOriginMatchedHeader("X-Requested-With", "XMLHttpRequest", setOf("https://site.test"))
+            profile.addOriginMatchedHeader("x-requested-with", "XMLHttpRequest", setOf("https://b.test"))
+            assertThrows<IllegalArgumentException> { profile.addOriginMatchedHeader("Bad Name", "1", setOf("*")) }
+            assertThrows<IllegalArgumentException> { profile.addOriginMatchedHeader("Good", "1\r\nEvil: 2", setOf("*")) }
+            assertThrows<IllegalArgumentException> { profile.addOriginMatchedHeader("Good", "1", setOf("site.test")) }
+
+            val second = newWebView()
+            onLooper { second.loadUrl("https://site.test/") }
+            assertEquals(
+                listOf(RequestHeaderSpec("X-Requested-With", "XMLHttpRequest", listOf("https://site.test", "https://b.test"))),
+                (host.next().second as WebViewCommand.Load).config.requestHeaders,
+                "WebKit sends no X-Requested-With that an empty value would blank",
+            )
+            profile.clearOriginMatchedHeader("X-Requested-With", "XMLHttpRequest")
+            onLooper { second.reload() }
+            assertEquals(emptyList(), (host.next().second as WebViewCommand.Reload).config.requestHeaders)
+        } finally {
+            profile.clearAllOriginMatchedHeaders()
+        }
+    }
+
+    @Test
+    fun `origin rules`() {
+        val valid =
+            mapOf(
+                "*" to "*",
+                "https://site.test" to "https://site.test",
+                "HTTPS://Site.Test:443" to "https://site.test",
+                "http://site.test:80" to "http://site.test",
+                "http://site.test:8080" to "http://site.test:8080",
+                "https://*.site.test" to "https://*.site.test",
+                "https://[::1]:8443" to "https://[::1]:8443",
+                "https://b\u00fccher.test" to "https://xn--bcher-kva.test",
+                "app-scheme://" to "app-scheme://",
+            )
+        valid.forEach { (rule, normal) -> assertEquals(normal, OriginRules.normalize(rule)) }
+        val invalid =
+            listOf(
+                "", "site.test", "https://", "https://site.test/", "https://site.test/path", "https://*", "https://a.*.test", "https://site.test:0",
+                "https://site.test:70000", "https://user@site.test", "app-scheme://host", "**", " *",
+            )
+        invalid.forEach { rule -> assertThrows<IllegalArgumentException>(rule) { OriginRules.normalize(rule) } }
     }
 }

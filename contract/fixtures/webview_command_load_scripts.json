@@ -1,0 +1,57 @@
+{
+    "viewId": "v1",
+    "command": {
+        "type": "load",
+        "url": "https://site.test/",
+        "headers": {},
+        "method": "GET",
+        "config": {
+            "userAgent": "UA/1",
+            "javaScriptEnabled": true,
+            "blockNetworkImage": false,
+            "interceptRequests": false,
+            "overrideUrlLoading": false,
+            "consoleMessages": false,
+            "javascriptInterfaces": [],
+            "supportMultipleWindows": false,
+            "createWindow": false,
+            "userScripts": [
+                {
+                    "source": "window.x = 1",
+                    "originRules": [
+                        "*"
+                    ],
+                    "atDocumentEnd": false,
+                    "world": ""
+                },
+                {
+                    "source": "bridge.postMessage('')",
+                    "originRules": [
+                        "https://site.test",
+                        "https://*.site.test:8443"
+                    ],
+                    "atDocumentEnd": true,
+                    "world": "w1"
+                }
+            ],
+            "messageListeners": [
+                {
+                    "name": "bridge",
+                    "originRules": [
+                        "https://site.test"
+                    ],
+                    "world": "w1"
+                }
+            ],
+            "requestHeaders": [
+                {
+                    "name": "X-Requested-With",
+                    "value": "XMLHttpRequest",
+                    "originRules": [
+                        "https://site.test"
+                    ]
+                }
+            ]
+        }
+    }
+}

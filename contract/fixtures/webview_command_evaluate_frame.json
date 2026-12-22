@@ -1,0 +1,9 @@
+{
+    "viewId": "v1",
+    "command": {
+        "type": "evaluate",
+        "requestId": 4,
+        "script": "document.title",
+        "frame": "f1"
+    }
+}

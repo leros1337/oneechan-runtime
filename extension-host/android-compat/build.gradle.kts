@@ -19,6 +19,20 @@ private val vendorExcludes =
         // Overlaid (see src/overlay/java).
         "xyz/nulldev/androidcompat/AndroidCompatInitializer.kt",
         "app/cash/quickjs/QuickJs.java",
+        // The WebView support library's features on the app's WebViews (WebViewSupportLibrary)
+        // instead of KCEF's.
+        "com/android/webview/**",
+        "org/chromium/android_webview/**",
+        "org/chromium/content_public/**",
+        "org/chromium/support_lib_glue/SupportLibJsReplyProxyAdapter.java",
+        "org/chromium/support_lib_glue/SupportLibProfile.java",
+        "org/chromium/support_lib_glue/SupportLibScriptHandlerAdapter.java",
+        "org/chromium/support_lib_glue/SupportLibWebMessage*.java",
+        "org/chromium/support_lib_glue/SupportLibWebViewChromium*.java",
+        // The device's display instead of a desktop browser window's.
+        "android/content/res/Resources.java",
+        "android/content/res/ResourcesImpl.java",
+        "android/util/DisplayMetrics.java",
         "androidx/preference/Preference.java",
         // Touches and the display (dispatchTouchEvent, getResources) for extensions that drive a page.
         "android/webkit/WebView.java",
@@ -33,6 +47,7 @@ private val vendorExcludes =
         "android/graphics/Bitmap.java",
         "android/graphics/BitmapFactory.java",
         "android/graphics/Canvas.java",
+        "android/graphics/Color.java",
         "android/graphics/Paint.java",
         "android/graphics/Rect.java",
         "android/graphics/Typeface.java",

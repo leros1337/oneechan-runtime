@@ -1,8 +1,8 @@
 {
     "indexUrl": "https://github.com/example/extensions/raw/repo/index.pb",
     "name": "Example Repo",
-    "badgeLabel": "Example Repo",
-    "signingKeyFingerprint": "9add655a",
+    "badgeLabel": "Example",
+    "signingKeyFingerprint": "50d858e0",
     "website": "https://example.github.io",
     "isLegacy": false,
     "enabled": true

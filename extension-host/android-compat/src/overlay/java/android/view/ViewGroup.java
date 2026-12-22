@@ -12,9 +12,9 @@
  * is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express
  * or implied. See the License for the specific language governing permissions and limitations.
  *
- * Modified for Oneechan: overlay of Suwayomi AndroidCompat's ViewGroup (Suwayomi-Server 6b481e8b)
+ * Modified for Oneechan: overlay of Suwayomi AndroidCompat's ViewGroup (Suwayomi-Server 4081b05f)
  * with a child list (an extension can host its offscreen WebView in a Presentation and release it
- * when upstream's runWebView teardown removes the WebView from its parent): the addView overloads,
+ * when its teardown removes the WebView from its parent): the addView overloads,
  * addViewInLayout, removeView, removeViewInLayout, removeViewAt, removeViews, removeViewsInLayout,
  * removeAllViews, removeAllViewsInLayout, getChildCount, getChildAt, indexOfChild,
  * updateViewLayout, findViewTraversal and layout (View's frame) work; children get and lose this

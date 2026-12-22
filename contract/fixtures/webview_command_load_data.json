@@ -15,7 +15,10 @@
             "consoleMessages": false,
             "javascriptInterfaces": [],
             "supportMultipleWindows": false,
-            "createWindow": false
+            "createWindow": false,
+            "userScripts": [],
+            "messageListeners": [],
+            "requestHeaders": []
         }
     }
 }

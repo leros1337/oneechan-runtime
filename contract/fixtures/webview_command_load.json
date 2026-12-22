@@ -30,7 +30,10 @@
                 }
             ],
             "supportMultipleWindows": true,
-            "createWindow": false
+            "createWindow": false,
+            "userScripts": [],
+            "messageListeners": [],
+            "requestHeaders": []
         }
     }
 }

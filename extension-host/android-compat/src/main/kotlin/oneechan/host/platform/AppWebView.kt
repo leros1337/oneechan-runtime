@@ -24,6 +24,7 @@ import java.lang.reflect.Proxy
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicLong
@@ -65,6 +66,9 @@ object AppWebViews {
     }
 
     private fun view(id: String): AppWebView? = views[id]?.get()
+
+    /** The provider behind [view]; null when it was destroyed or belongs to another backend. */
+    internal fun of(view: WebView): AppWebView? = views.values.firstNotNullOfOrNull { it.get()?.takeIf { target -> target.isOf(view) } }
 
     /** Live (not destroyed, not collected) WebViews. */
     val count: Int get() = views.values.count { it.get() != null }
@@ -130,8 +134,13 @@ internal class AppWebView(
     @Volatile private var chromeClient: WebChromeClient? = null
 
     private val interfaces = ConcurrentHashMap<String, Any>()
-    private val evaluations = ConcurrentHashMap<Long, ValueCallback<String>>()
+    private val evaluations = ConcurrentHashMap<Long, (String?) -> Unit>()
     private val nextRequest = AtomicLong()
+
+    // The support library's additions (WebViewSupportLibrary), applied at the next navigation.
+    private val userScripts = CopyOnWriteArrayList<UserScriptSpec>()
+    private val worlds = CopyOnWriteArrayList(listOf(""))
+    private val messageListeners = CopyOnWriteArrayList<Pair<MessageListenerSpec, (WebViewEvent.Message) -> Unit>>()
 
     // Written on the WebView's Looper (state, originalUrl) or the caller's thread (destroyed).
     @Volatile private var state = WebViewState()
@@ -232,7 +241,8 @@ internal class AppWebView(
     ) {
         if (destroyed) return
         val requestId = nextRequest.incrementAndGet()
-        resultCallback?.let { evaluations[requestId] = it }
+        // Android passes "null" for a script that threw.
+        resultCallback?.let { evaluations[requestId] = { result -> it.onReceiveValue(result ?: "null") } }
         send(WebViewCommand.Evaluate(requestId, script))
     }
 
@@ -282,8 +292,66 @@ internal class AppWebView(
         destroyed = true
         evaluations.clear()
         interfaces.clear()
+        userScripts.clear()
+        messageListeners.clear()
         onDestroyed()
         host.send(id, WebViewCommand.Destroy)
+    }
+
+    // ---- Support library ---------------------------------------------------------------------
+
+    fun isOf(view: WebView): Boolean = this.view === view
+
+    /** Adds [script] to later documents and returns what removes it. */
+    fun addUserScript(script: UserScriptSpec): () -> Unit {
+        requireWorld(script.world)
+        // By identity: the same script may be added twice, and each handle removes its own.
+        val added = script.copy()
+        userScripts += added
+        return { userScripts.removeIf { it === added } }
+    }
+
+    /** The id of an isolated world, creating it; "" is the page's own, 0. */
+    fun registerWorld(name: String): Int {
+        worlds.addIfAbsent(name)
+        return worlds.indexOf(name)
+    }
+
+    private fun requireWorld(name: String) = require(name in worlds) { "JavaScript world $name was not registered" }
+
+    /** [onMessage] runs on the WebView's Looper. */
+    fun addMessageListener(
+        spec: MessageListenerSpec,
+        onMessage: (WebViewEvent.Message) -> Unit,
+    ) {
+        require(spec.name.isNotEmpty()) { "jsObjectName can't be empty" }
+        requireWorld(spec.world)
+        require(messageListeners.none { (it, _) -> it.name == spec.name && it.world == spec.world }) { "jsObjectName ${spec.name} was already added" }
+        messageListeners += spec to onMessage
+    }
+
+    fun removeMessageListener(
+        name: String,
+        world: String,
+    ) {
+        messageListeners.removeIf { (it, _) -> it.name == name && it.world == world }
+    }
+
+    fun postMessage(
+        frame: String,
+        message: String,
+    ) = send(WebViewCommand.PostMessage(frame, message))
+
+    /** Runs [script] in [frame]; [onResult] gets its JSON on the WebView's Looper, or null when it failed. */
+    fun evaluateInFrame(
+        frame: String,
+        script: String,
+        onResult: (String?) -> Unit,
+    ) {
+        if (destroyed) return
+        val requestId = nextRequest.incrementAndGet()
+        evaluations[requestId] = onResult
+        send(WebViewCommand.Evaluate(requestId, script, frame))
     }
 
     // ---- ViewDelegate ------------------------------------------------------------------------
@@ -355,7 +423,9 @@ internal class AppWebView(
                     chromeClient?.onConsoleMessage(ConsoleMessage(event.message, event.sourceId, event.lineNumber, level))
                 }
             is WebViewEvent.EvaluateResult ->
-                evaluations.remove(event.requestId)?.let { callback -> post { callback.onReceiveValue(event.value ?: "null") } }
+                evaluations.remove(event.requestId)?.let { callback -> post { callback(event.value) } }
+            is WebViewEvent.Message ->
+                post { messageListeners.firstOrNull { (it, _) -> it.name == event.listener && it.world == event.world }?.second?.invoke(event) }
             is WebViewEvent.RenderProcessGone ->
                 post {
                     if (!client.onRenderProcessGone(view, GoneDetail(event.didCrash))) {
@@ -472,6 +542,9 @@ internal class AppWebView(
                         },
                     )
                 },
+            userScripts = userScripts.toList(),
+            messageListeners = messageListeners.map { it.first },
+            requestHeaders = WebViewSupportLibrary.requestHeaders,
         )
     }
 

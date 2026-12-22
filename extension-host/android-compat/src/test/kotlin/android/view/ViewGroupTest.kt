@@ -8,7 +8,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
-/** View parents and ViewGroup children, as a WebView hosted in a Presentation and upstream's runWebView teardown use them. */
+/** View parents and ViewGroup children, as a WebView hosted in a Presentation and an extension's WebView teardown use them. */
 class ViewGroupTest {
     private val context = ContextWrapper(null)
 
@@ -129,7 +129,7 @@ class ViewGroupTest {
         assertEquals(View.NO_ID, View(context).id)
     }
 
-    /** upstream's setupWebView: layout params, measure and layout to the display size. */
+    /** How extensions set up an offscreen WebView: layout params, measure and layout to the display size. */
     @Test
     fun `layout params, measure and layout are kept`() {
         val view = View(context)

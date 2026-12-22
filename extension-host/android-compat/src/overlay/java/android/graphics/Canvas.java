@@ -497,6 +497,16 @@ public class Canvas {
         }
     }
 
+    /** Not Android API: a page of an open document at the origin, one unit per point (PdfRenderer). */
+    public void drawPdfPage(@NonNull oneechan.host.platform.PdfDocument document, int index) {
+        Bitmap target = target();
+        CanvasState state = state();
+        synchronized (target.lock) {
+            document.draw(index, target.pixels(), state);
+            target.noteChanged();
+        }
+    }
+
     public void drawPath(@NonNull Path path, @NonNull Paint paint) {
         if (path.isEmpty()) return;
         fill(path, paint.spec());

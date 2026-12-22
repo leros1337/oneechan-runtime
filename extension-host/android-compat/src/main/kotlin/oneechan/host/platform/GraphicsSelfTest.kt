@@ -13,11 +13,15 @@ import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.graphics.pdf.PdfRenderer
+import android.os.ParcelFileDescriptor
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.Callable
@@ -194,6 +198,28 @@ object GraphicsSelfTest {
     }
 
     private fun decode(name: String): Bitmap = BitmapFactory.decodeByteArray(fixture(name), 0, fixture(name).size) ?: error("$name did not decode")
+
+    /** Two pages with a red rectangle in the top left quarter of what is displayed before rotation. */
+    private fun samplePdf(): ByteArray {
+        val first = "1 0 0 rg 0 10 20 10 re f"
+        val second = "1 0 0 rg 100 110 20 10 re f"
+        val objects =
+            listOf(
+                "<</Type/Catalog/Pages 2 0 R>>",
+                "<</Type/Pages/Kids[3 0 R 4 0 R]/Count 2>>",
+                "<</Type/Page/Parent 2 0 R/MediaBox[0 0 40 20]/Contents 5 0 R/Resources<<>>>>",
+                "<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]/CropBox[100 100 140 120]/Rotate 90/Contents 6 0 R/Resources<<>>>>",
+                "<</Length ${first.length}>>stream\n$first\nendstream",
+                "<</Length ${second.length}>>stream\n$second\nendstream",
+            )
+        val out = StringBuilder("%PDF-1.4\n")
+        val offsets = objects.mapIndexed { i, body -> out.length.also { out.append("${i + 1} 0 obj$body\nendobj\n") } }
+        val xref = out.length
+        out.append("xref\n0 ${objects.size + 1}\n0000000000 65535 f \n")
+        offsets.forEach { out.append("%010d 00000 n \n".format(it)) }
+        out.append("trailer<</Size ${objects.size + 1}/Root 1 0 R>>\nstartxref\n$xref\n%%EOF\n")
+        return out.toString().toByteArray(Charsets.ISO_8859_1)
+    }
 
     private val checks: List<Check> =
         listOf(
@@ -719,6 +745,51 @@ object GraphicsSelfTest {
                     threw = true
                 }
                 expect(threw) { "drawing a recycled bitmap" }
+            },
+            Check("pdf") {
+                if (!isNative()) throw Skip("no PDF engine on ${Graphics.backend().name}")
+                val file = File.createTempFile("oneechan-selftest", ".pdf")
+                try {
+                    file.writeBytes(samplePdf())
+                    PdfRenderer(ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)).use { pdf ->
+                        expect(pdf.pageCount == 2) { "${pdf.pageCount} pages" }
+                        // Red top left quarter on nothing; shown at twice its size.
+                        pdf.openPage(0).use { page ->
+                            expect(page.width == 40 && page.height == 20 && page.index == 0) { "page 1 is ${page.width}x${page.height}" }
+                            val bitmap = bitmapOf(80, 40) { _, _ -> Color.WHITE }
+                            page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                            expectPixels(bitmap, 1, "page 1 ") { x, y -> if (x < 40 && y < 20) Color.RED else Color.WHITE }
+                            // Its own transform, inside a clip.
+                            val part = Bitmap.createBitmap(40, 20, Bitmap.Config.ARGB_8888)
+                            page.render(part, Rect(10, 0, 40, 20), Matrix().apply { setTranslate(5f, 5f) }, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
+                            expectPixels(part, 1, "clipped ") { x, y -> if (x in 10 until 25 && y in 5 until 15) Color.RED else Color.TRANSPARENT }
+                            var threw = false
+                            try {
+                                pdf.openPage(1)
+                            } catch (e: IllegalStateException) {
+                                threw = true
+                            }
+                            expect(threw) { "one page at a time" }
+                        }
+                        // Turned by 90 degrees, with a crop box that doesn't start at 0.
+                        pdf.openPage(1).use { page ->
+                            expect(page.width == 20 && page.height == 40) { "page 2 is ${page.width}x${page.height}" }
+                            val bitmap = Bitmap.createBitmap(20, 40, Bitmap.Config.ARGB_8888)
+                            page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                            expectPixels(bitmap, 1, "page 2 ") { x, y -> if (x >= 10 && y < 20) Color.RED else Color.TRANSPARENT }
+                        }
+                    }
+                    file.writeText("not a pdf")
+                    var threw = false
+                    try {
+                        PdfRenderer(ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY))
+                    } catch (e: IOException) {
+                        threw = true
+                    }
+                    expect(threw) { "a file that is no PDF" }
+                } finally {
+                    file.delete()
+                }
             },
             Check("threads") {
                 val pool = Executors.newFixedThreadPool(4)

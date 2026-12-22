@@ -1,5 +1,6 @@
 package oneechan.host.platform
 
+import java.io.IOException
 import java.lang.ref.Cleaner
 import java.util.concurrent.atomic.AtomicLong
 
@@ -101,6 +102,21 @@ object NativeGraphicsBackend : GraphicsBackend {
         if (text.isEmpty()) out.fill(0f) else NativeGraphics.textBounds(text, font.family, font.weight, font.italic, font.file, font.floats, out)
     }
 
+    override fun openPdf(path: String): PdfDocument {
+        val handle =
+            try {
+                NativePdf.open(path)
+            } catch (e: UnsatisfiedLinkError) {
+                throw IOException("PDF pages cannot be rendered by this version of the app", e)
+            }
+        return when (handle) {
+            0L -> throw IOException("Cannot create document: not a readable PDF")
+            // PdfRenderer's own exception for a document that needs a password.
+            -1L -> throw SecurityException("Cannot create document: password required")
+            else -> NativePdfDocument(handle)
+        }
+    }
+
     /**
      * Accounts for a new buffer. Native pixels do not pressure the Java heap, so unreachable
      * bitmaps would pile up until some unrelated collection: past every [GC_STEP] of outstanding
@@ -131,6 +147,29 @@ object NativeGraphicsBackend : GraphicsBackend {
     ): Cleaner.Cleanable = cleaner.register(buffer, handle)
 
     private const val GC_STEP = 192L shl 20
+}
+
+/** A CGPDFDocument, released by [close]. */
+private class NativePdfDocument(
+    private var handle: Long,
+) : PdfDocument {
+    override val pageCount: Int = NativePdf.pageCount(handle)
+
+    override fun pageSize(
+        index: Int,
+        out: FloatArray,
+    ) = NativePdf.pageSize(handle, index, out)
+
+    override fun draw(
+        index: Int,
+        target: PixelBuffer,
+        state: CanvasState,
+    ) = NativePdf.draw(handle, index, (target as NativePixelBuffer).handle, state.matrix, state.clips, state.clipCount)
+
+    override fun close() {
+        NativePdf.close(handle)
+        handle = 0
+    }
 }
 
 /** The cleaning action: owns the handle, so it must not reference the buffer. */

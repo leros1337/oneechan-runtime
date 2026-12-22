@@ -13,9 +13,10 @@
  * for the specific language governing permissions and limitations under the License.
  *
  * Modified for Oneechan: overlay of Suwayomi AndroidCompat's CustomContext (Suwayomi-Server
- * 6b481e8b) with a display: getSystemService(Context.DISPLAY_SERVICE) is a DisplayManager
+ * 4081b05f) with a display: getSystemService(Context.DISPLAY_SERVICE) is a DisplayManager
  * (extensions create virtual displays for offscreen WebViews) and getDisplay() is the
- * default display. Everything else is unchanged.
+ * default display; its resources are the device display of Resources.getSystem(), without assets.
+ * Everything else is unchanged.
  */
 
 package xyz.nulldev.androidcompat.androidimpl;
@@ -97,7 +98,7 @@ public class CustomContext extends Context {
 
     @Override
     public Resources getResources() {
-        return null;
+        return Resources.getSystem();
     }
 
     @Override
@@ -112,7 +113,7 @@ public class CustomContext extends Context {
 
     @Override
     public Looper getMainLooper() {
-        return null;
+        return Looper.getMainLooper();
     }
 
     @Override

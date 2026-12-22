@@ -12,7 +12,7 @@
  * is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express
  * or implied. See the License for the specific language governing permissions and limitations.
  *
- * Modified for Oneechan: overlay of Suwayomi AndroidCompat's WebView (Suwayomi-Server 6b481e8b)
+ * Modified for Oneechan: overlay of Suwayomi AndroidCompat's WebView (Suwayomi-Server 4081b05f)
  * that takes touches and has a display: dispatchTouchEvent(MotionEvent) goes to onTouchEvent (the
  * provider's view delegate, which hands it to the app's WKWebView) instead of the vendored
  * ViewGroup/View stubs, and getResources() is the device display of Resources.getSystem() instead
@@ -955,7 +955,7 @@ public class WebView extends AbsoluteLayout
     }
 
     // @UnsupportedAppUsage
-    // Here because Upstream relies on it
+    // Here because extensions rely on it
     private static WebViewFactoryProvider getFactory() {
         return new DummyWebViewFactoryProvider();
     }

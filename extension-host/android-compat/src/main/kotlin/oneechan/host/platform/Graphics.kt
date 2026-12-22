@@ -1,5 +1,7 @@
 package oneechan.host.platform
 
+import java.io.IOException
+
 /**
  * The pixel engine behind android.graphics (Bitmap, BitmapFactory, Canvas, Paint text): the
  * android.graphics classes keep Android's API semantics (argument checks, Matrix and clip state,
@@ -65,6 +67,29 @@ interface GraphicsBackend {
         text: String,
         out: FloatArray,
     )
+
+    /** Opens the PDF at [path]. Throws an [IOException] when it is not one, or this backend cannot read PDFs. */
+    fun openPdf(path: String): PdfDocument = throw IOException("PDF pages cannot be rendered on this platform")
+}
+
+/** An open PDF (PdfRenderer, which serializes access). */
+interface PdfDocument : AutoCloseable {
+    val pageCount: Int
+
+    /** Width and height in points of page [index] as displayed (its rotation applied) into [out]. */
+    fun pageSize(
+        index: Int,
+        out: FloatArray,
+    )
+
+    /** Draws page [index] at the origin under [state], one unit per point, without a background. */
+    fun draw(
+        index: Int,
+        target: PixelBuffer,
+        state: CanvasState,
+    )
+
+    override fun close()
 }
 
 /**

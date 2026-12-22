@@ -68,10 +68,20 @@ sealed interface WebViewCommand {
         val config: WebViewConfig,
     ) : WebViewCommand
 
-    /** `evaluateJavascript`: answered by [WebViewEvent.EvaluateResult] with the same [requestId]. */
+    /**
+     * `evaluateJavascript`: answered by [WebViewEvent.EvaluateResult] with the same [requestId]. With a
+     * [frame] (of a [WebViewEvent.Message]) the script runs in that frame, in the listener's world.
+     */
     data class Evaluate(
         val requestId: Long,
         val script: String,
+        val frame: String? = null,
+    ) : WebViewCommand
+
+    /** The reply to a [WebViewEvent.Message]: the listener object in [frame] gets a `message` event. */
+    data class PostMessage(
+        val frame: String,
+        val message: String,
     ) : WebViewCommand
 
     /**
@@ -128,6 +138,33 @@ data class WebViewConfig(
     val supportMultipleWindows: Boolean = false,
     /** The WebChromeClient overrides onCreateWindow. */
     val createWindow: Boolean = false,
+    /** Support library scripts (addDocumentStartJavaScript, addJavaScriptOnEvent), in the order they were added. */
+    val userScripts: List<UserScriptSpec> = emptyList(),
+    /** Support library addWebMessageListener objects. */
+    val messageListeners: List<MessageListenerSpec> = emptyList(),
+    /** The profile's origin-matched headers (addOriginMatchedHeader). */
+    val requestHeaders: List<RequestHeaderSpec> = emptyList(),
+)
+
+/** A script for every document of a matching origin ([OriginRules]); [world] "" is the page's own. */
+data class UserScriptSpec(
+    val source: String,
+    val originRules: List<String>,
+    val atDocumentEnd: Boolean = false,
+    val world: String = "",
+)
+
+/** A `window[name]` object with postMessage and onmessage in frames of a matching origin. */
+data class MessageListenerSpec(
+    val name: String,
+    val originRules: List<String>,
+    val world: String = "",
+)
+
+data class RequestHeaderSpec(
+    val name: String,
+    val value: String,
+    val originRules: List<String>,
 )
 
 /** A `window[name]` object: the @JavascriptInterface methods of an addJavascriptInterface object. */
@@ -174,6 +211,20 @@ sealed interface WebViewEvent {
     data class EvaluateResult(
         val requestId: Long,
         val value: String?,
+    ) : WebViewEvent
+
+    /**
+     * The page posted [text] or [data] to the listener object [listener] of [world]. [sourceOrigin] is
+     * "null" for an opaque origin; [frame] names the sending document for replies.
+     */
+    class Message(
+        val listener: String,
+        val world: String,
+        val text: String?,
+        val data: ByteArray?,
+        val sourceOrigin: String,
+        val isMainFrame: Boolean,
+        val frame: String,
     ) : WebViewEvent
 
     data class RenderProcessGone(

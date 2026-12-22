@@ -82,7 +82,7 @@ class ContractFixturesTest {
             RpcEvent("ext.progress", json.encodeToJsonElement(ExtProgressEvent.serializer(), ExtProgressEvent("job-1", "eu.kanade.tachiyomi.extension.all.kavita", InstallPhase.CONVERT, 0.5))),
         )
         fixture("hello", HelloResult.serializer(), HelloResult(1, "0.1.0", 1.3, 1.6, "OpenJDK 64-Bit Server VM 21", listOf("repo.index.pb"), mapOf("js" to "javascriptcore", "graphics" to "native")))
-        fixture("repo", RepoDto.serializer(), RepoDto("https://github.com/example/extensions/raw/repo/index.pb", "Example Repo", "Example Repo", "9add655a", "https://example.github.io", null, false))
+        fixture("repo", RepoDto.serializer(), RepoDto("https://github.com/example/extensions/raw/repo/index.pb", "Example Repo", "Example", "50d858e0", "https://example.github.io", null, false))
         // repo.setEnabled: its params, and the repo it returns.
         fixture("repo_set_enabled", RepoEnabledParams.serializer(), RepoEnabledParams("https://raw.githubusercontent.com/Kareadita/tach-extension/repo/repo.json", false))
         fixture(
@@ -245,6 +245,35 @@ class ContractFixturesTest {
         fixture("webview_override_result", WebViewOverrideResult.serializer(), WebViewOverrideResult(true))
         fixture("webview_js_call", WebViewJsCallParams.serializer(), WebViewJsCallParams("v1", "Bridge", "post", listOf(JsonPrimitive("{\"a\":1}"), JsonPrimitive(2))))
         fixture("webview_js_call_result", WebViewJsCallResult.serializer(), WebViewJsCallResult(JsonPrimitive(3.5)))
+    }
+
+    /** The support library's part of a WebView: injected scripts, message listeners, per-origin headers. */
+    @Test
+    fun `webview scripts and messages contract fixtures`() {
+        val config =
+            WebViewConfigDto(
+                userAgent = "UA/1",
+                userScripts =
+                    listOf(
+                        WebViewUserScriptDto("window.x = 1", listOf("*")),
+                        WebViewUserScriptDto("bridge.postMessage('')", listOf("https://site.test", "https://*.site.test:8443"), atDocumentEnd = true, world = "w1"),
+                    ),
+                messageListeners = listOf(WebViewMessageListenerDto("bridge", listOf("https://site.test"), world = "w1")),
+                requestHeaders = listOf(WebViewRequestHeaderDto("X-Requested-With", "XMLHttpRequest", listOf("https://site.test"))),
+            )
+        fixture("webview_command_load_scripts", WebViewCommandEvent.serializer(), WebViewCommandEvent("v1", WebViewCommandDto.Load("https://site.test/", config = config)))
+        fixture("webview_command_evaluate_frame", WebViewCommandEvent.serializer(), WebViewCommandEvent("v1", WebViewCommandDto.Evaluate(4, "document.title", frame = "f1")))
+        fixture("webview_command_post_message", WebViewCommandEvent.serializer(), WebViewCommandEvent("v1", WebViewCommandDto.PostMessage("f1", "{\"ok\":true}")))
+        fixture(
+            "webview_event_message",
+            WebViewEventParams.serializer(),
+            WebViewEventParams("v1", WebViewEventDto.Message("bridge", "w1", text = "hello", sourceOrigin = "https://site.test", isMainFrame = true, frame = "f1")),
+        )
+        fixture(
+            "webview_event_message_data",
+            WebViewEventParams.serializer(),
+            WebViewEventParams("v1", WebViewEventDto.Message("bridge", dataBase64 = "AQID", sourceOrigin = "null", isMainFrame = false, frame = "f2")),
+        )
     }
 
     /** `source.related`: the entry goes with its memo (Madara reads the id and genres from it). */

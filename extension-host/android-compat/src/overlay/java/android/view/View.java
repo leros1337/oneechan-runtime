@@ -12,7 +12,7 @@
  * is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express
  * or implied. See the License for the specific language governing permissions and limitations.
  *
- * Modified for Oneechan: overlay of Suwayomi AndroidCompat's View (Suwayomi-Server 6b481e8b) with a
+ * Modified for Oneechan: overlay of Suwayomi AndroidCompat's View (Suwayomi-Server 4081b05f) with a
  * parent, an id, layout params and a frame, so views can be put in ViewGroups (an extension can
  * host its offscreen WebView in a Presentation): getParent()/assignParent() keep mParent;
  * setId()/getId(), findViewById() and findViewTraversal() work; setLayoutParams()/getLayoutParams()

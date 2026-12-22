@@ -34,9 +34,12 @@ import oneechan.host.rpc.WebViewEventParams
 import oneechan.host.rpc.WebViewInterceptResult
 import oneechan.host.rpc.WebViewJsCallParams
 import oneechan.host.rpc.WebViewJsCallResult
+import oneechan.host.rpc.WebViewMessageListenerDto
 import oneechan.host.rpc.WebViewOverrideResult
+import oneechan.host.rpc.WebViewRequestHeaderDto
 import oneechan.host.rpc.WebViewRequestParams
 import oneechan.host.rpc.WebViewStateDto
+import oneechan.host.rpc.WebViewUserScriptDto
 import java.util.Base64
 
 /**
@@ -100,7 +103,8 @@ internal fun WebViewCommand.toDto(): WebViewCommandDto =
         is WebViewCommand.Load -> WebViewCommandDto.Load(url, headers, method, body?.let(Base64.getEncoder()::encodeToString), config.toDto())
         is WebViewCommand.LoadData -> WebViewCommandDto.LoadData(data, baseUrl, mimeType, encoding, historyUrl, config.toDto())
         is WebViewCommand.Reload -> WebViewCommandDto.Reload(config.toDto())
-        is WebViewCommand.Evaluate -> WebViewCommandDto.Evaluate(requestId, script)
+        is WebViewCommand.Evaluate -> WebViewCommandDto.Evaluate(requestId, script, frame)
+        is WebViewCommand.PostMessage -> WebViewCommandDto.PostMessage(frame, message)
         is WebViewCommand.Touch -> WebViewCommandDto.Touch(action, x, y, pointerId, pressure, radiusX, radiusY, timestampMillis)
         WebViewCommand.Stop -> WebViewCommandDto.Stop
         WebViewCommand.GoBack -> WebViewCommandDto.GoBack
@@ -112,6 +116,9 @@ internal fun WebViewConfig.toDto() =
     WebViewConfigDto(
         userAgent, javaScriptEnabled, blockNetworkImage, interceptRequests, overrideUrlLoading, consoleMessages,
         javascriptInterfaces.map(JavascriptInterfaceSpec::toDto), supportMultipleWindows, createWindow,
+        userScripts.map { WebViewUserScriptDto(it.source, it.originRules, it.atDocumentEnd, it.world) },
+        messageListeners.map { WebViewMessageListenerDto(it.name, it.originRules, it.world) },
+        requestHeaders.map { WebViewRequestHeaderDto(it.name, it.value, it.originRules) },
     )
 
 private fun JavascriptInterfaceSpec.toDto() = JavascriptInterfaceDto(name, methods.map { JavascriptMethodDto(it.name, it.returnsValue) })
@@ -123,6 +130,8 @@ internal fun WebViewEventDto.toEvent(): WebViewEvent =
         is WebViewEventDto.ReceivedError -> WebViewEvent.ReceivedError(request.toRequest(), errorCode, description)
         is WebViewEventDto.Console -> WebViewEvent.ConsoleMessage(message, level, sourceId, lineNumber)
         is WebViewEventDto.EvaluateResult -> WebViewEvent.EvaluateResult(requestId, value)
+        is WebViewEventDto.Message ->
+            WebViewEvent.Message(listener, world, text, dataBase64?.let(Base64.getDecoder()::decode), sourceOrigin, isMainFrame, frame)
         is WebViewEventDto.RenderProcessGone -> WebViewEvent.RenderProcessGone(didCrash)
     }
 
