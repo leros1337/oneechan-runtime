@@ -14,7 +14,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
- * Komikku's related titles as upstream's extension-lib 1.6 declares them on `CatalogueSource`. The
+ * Komikku's related titles as extension-lib 1.6 declares them on `CatalogueSource`. The
  * host API does not declare them, so these fakes define the same JVM members a compiled extension has
  * (`getSupportsRelatedMangas()Z`, `fetchRelatedMangaList(SManga, Continuation)`, ...).
  */
@@ -26,7 +26,7 @@ class RelatedCallsTest {
         override val supportsLatest = false
     }
 
-    /** A Madara-like theme: the site's own list, and no search fallback (upstream's KeiSource default). */
+    /** A Madara-like theme: the site's own list, and no search fallback (the default of the extensions' base class). */
     private open class WebsiteSource(
         private val related: List<String> = listOf("/manga/a", "/manga/self", "/manga/b", "/manga/a"),
         private val failure: Throwable? = null,

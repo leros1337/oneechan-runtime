@@ -180,8 +180,8 @@ class MihonBackupInteropTest {
                 backupExtensionStores =
                     listOf(
                         BackupExtensionStore(
-                            indexUrl = "https://raw.githubusercontent.com/example/extensions/repo/index.min.json", name = "Example Repo", badgeLabel = "KS",
-                            signingKey = "9add655a78e96c4ec7a53ef89dccb557cb5d767489fac5e785d671a5a75d4da2", contactWebsite = "https://example.github.io",
+                            indexUrl = "https://raw.githubusercontent.com/example/extensions/repo/index.min.json", name = "Example Repo", badgeLabel = "EX",
+                            signingKey = "50d858e0985ecc7f60418aaf0cc5ab587f42c2570a884095a9e8ccacd0f6545c", contactWebsite = "https://example.github.io",
                             contactDiscord = null, isLegacy = false, extensionListUrl = null,
                         ),
                     ),

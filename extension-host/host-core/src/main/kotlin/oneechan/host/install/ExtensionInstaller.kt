@@ -68,7 +68,7 @@ class ExtensionInstaller(
     private val mutex = Mutex()
 
     /**
-     * Like Suwayomi, a repo-provided JVM jar (upstream's `jarUrl`) is preferred over converting
+     * Like Suwayomi, a repo-provided JVM jar (`jarUrl`) is preferred over converting
      * the APK: it is built for the JVM and signed with the repo key, so it is verified and trusted
      * exactly like the APK would be. The APK + dex2jar path is used when no jar is offered, when
      * the jar cannot be downloaded, or when [forceApk] is set.

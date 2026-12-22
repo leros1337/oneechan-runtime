@@ -110,7 +110,7 @@ class WebViewRpcTest {
         fakeApp.join(2000)
     }
 
-    /** upstream's getLocalStorage (core/.../utils/WebView.kt), the call LibGroup makes for its token. */
+    /** How extensions read a site's local storage, as LibGroup does for its token. */
     private suspend fun getLocalStorage(
         url: String,
         key: String,

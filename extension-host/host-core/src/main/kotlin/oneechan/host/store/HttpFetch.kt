@@ -38,7 +38,12 @@ suspend fun OkHttpClient.getWithFallback(
             e
         }
     val mirror = JsDelivr.mirror(url) ?: throw primaryError
-    val response = newCall(GET(mirror, cache = cache)).await()
+    val response =
+        try {
+            newCall(GET(mirror, cache = cache)).await()
+        } catch (_: IOException) {
+            throw primaryError
+        }
     if (!response.isSuccessful) {
         response.close()
         throw primaryError

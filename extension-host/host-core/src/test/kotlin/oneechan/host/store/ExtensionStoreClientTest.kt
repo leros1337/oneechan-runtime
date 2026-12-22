@@ -1,5 +1,6 @@
 package oneechan.host.store
 
+import eu.kanade.tachiyomi.network.HttpException
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import mockwebserver3.Dispatcher
@@ -11,13 +12,16 @@ import okio.Buffer
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ExtensionStoreClientTest {
     private val server = MockWebServer()
+    private val requests = CopyOnWriteArrayList<String>()
     private lateinit var client: ExtensionStoreClient
 
     private fun fixture(name: String): ByteArray = javaClass.getResourceAsStream("/repos/$name")!!.readBytes()
@@ -27,14 +31,17 @@ class ExtensionStoreClientTest {
         server.dispatcher =
             object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse {
+                    requests += request.url.encodedPath
+                    if (request.url.encodedPath.startsWith("/broken/")) return MockResponse.Builder().code(500).build()
                     val body: ByteArray =
                         when (request.url.encodedPath) {
-                            "/upstream/repo.json" ->
+                            // The real files: a gzipped protobuf index announced by repo.json's index_v2.
+                            "/store/repo.json", "/moved/repo.json" ->
                                 fixture("suwayomi-v2-repo.json")
                                     .decodeToString()
-                                    .replace("https://github.com/example/extensions/raw/repo/index.pb", server.url("/upstream/index.pb").toString())
+                                    .replace("https://github.com/suwayomi/tachiyomi-extension/raw/repo/index.pb", server.url("/store/index.pb").toString())
                                     .encodeToByteArray()
-                            "/upstream/index.pb" -> fixture("suwayomi-v2-index.pb")
+                            "/store/index.pb", "/only-pb/index.pb" -> fixture("suwayomi-v2-index.pb")
                             "/kavita/index.min.json" -> fixture("kavita-index.min.json")
                             "/kavita/repo.json" -> fixture("kavita-repo.json")
                             "/suwayomi/index.min.json" -> fixture("suwayomi-index.min.json")
@@ -52,30 +59,63 @@ class ExtensionStoreClientTest {
     fun tearDown() = server.close()
 
     @Test
-    fun `upstream repo json resolves to the protobuf index v2 store`() =
+    fun `repo json resolves to the protobuf index v2 store`() =
         runTest {
-            val store = client.fetchStore(server.url("/upstream/repo.json").toString())
-            assertEquals("Example Repo", store.name)
+            val store = client.fetchStore(server.url("/store/repo.json").toString())
+            assertEquals("Suwayomi", store.name)
             assertFalse(store.isLegacy)
-            assertEquals(server.url("/upstream/index.pb").toString(), store.indexUrl)
-            assertEquals("9add655a78e96c4ec7a53ef89dccb557cb5d767489fac5e785d671a5a75d4da2", store.signingKey)
+            assertEquals(server.url("/store/index.pb").toString(), store.indexUrl)
+            assertEquals("263228f0827ca0b66e8aad8eba50d71c0f13927fe6912520f8a05f19667283bc", store.signingKey)
 
-            val extensions = client.fetchExtensions(store)
-            assertTrue(extensions.size > 500, "expected the full upstream catalogue, got ${extensions.size}")
-            val mangadex = extensions.single { it.pkgName == "eu.kanade.tachiyomi.extension.all.mangadex" }
-            assertEquals("all", mangadex.lang)
-            assertTrue(mangadex.apkUrl.endsWith(".apk"))
-            assertTrue(mangadex.sources.size > 10, "MangaDex is a multi-language SourceFactory")
-            val libs = extensions.groupingBy { it.extensionLib }.eachCount()
-            println("upstream: ${extensions.size} extensions, extensionLib distribution $libs")
+            val extension = client.fetchExtensions(store).single()
+            assertEquals("eu.kanade.tachiyomi.extension.all.tachidesk", extension.pkgName)
+            assertEquals("all", extension.lang)
+            assertTrue(extension.apkUrl.endsWith(".apk"))
+            assertEquals(3100117499901280806L, extension.sources.single().id)
         }
 
     @Test
     fun `protobuf index url can be added directly`() =
         runTest {
-            val store = client.fetchStore(server.url("/upstream/index.pb").toString())
-            assertEquals("Example Repo", store.name)
+            val store = client.fetchStore(server.url("/store/index.pb").toString())
+            assertEquals("Suwayomi", store.name)
             assertFalse(store.isLegacy)
+        }
+
+    // Repos drop the legacy index; users and old backups still have its address.
+
+    @Test
+    fun `a removed index min json falls back to the sibling repo json`() =
+        runTest {
+            val store = client.fetchStore(server.url("/moved/index.min.json").toString())
+            assertEquals(server.url("/store/index.pb").toString(), store.indexUrl)
+            assertEquals(1, client.fetchExtensions(store).size)
+        }
+
+    @Test
+    fun `a removed index min json and repo json fall back to the protobuf index`() =
+        runTest {
+            for (old in listOf("index.min.json", "repo.json")) {
+                val store = client.fetchStore(server.url("/only-pb/$old").toString())
+                assertEquals(server.url("/only-pb/index.pb").toString(), store.indexUrl, old)
+                assertFalse(store.isLegacy)
+            }
+        }
+
+    @Test
+    fun `a repo that is gone reports the address the user gave`() =
+        runTest {
+            val error = assertFailsWith<HttpException> { client.fetchStore(server.url("/gone/index.min.json").toString()) }
+            assertEquals(404, error.code)
+            assertEquals(listOf("/gone/index.min.json", "/gone/repo.json", "/gone/index.pb"), requests.toList())
+        }
+
+    @Test
+    fun `other addresses and other failures do not fall back`() =
+        runTest {
+            assertFailsWith<HttpException> { client.fetchStore(server.url("/gone/custom.json").toString()) }
+            assertFailsWith<HttpException> { client.fetchStore(server.url("/broken/index.min.json").toString()) }
+            assertEquals(listOf("/gone/custom.json", "/broken/index.min.json"), requests.toList())
         }
 
     @Test

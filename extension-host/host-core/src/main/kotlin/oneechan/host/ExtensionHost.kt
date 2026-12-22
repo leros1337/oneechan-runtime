@@ -411,7 +411,7 @@ class ExtensionHost(
 
     suspend fun mangaUrl(params: MangaParams): UrlDto = io { UrlDto(httpSource(params.sourceId).getMangaUrl(params.manga.toSManga())) }
 
-    /** Komikku's related titles from the source website (upstream lib 1.6 `fetchRelatedMangaList`). */
+    /** Komikku's related titles from the source website (extension lib 1.6 `fetchRelatedMangaList`). */
     suspend fun related(params: MangaParams): RelatedMangasDto = io { RelatedCalls.related(source(params.sourceId), params.manga.toSManga()) }
 
     suspend fun chapterUrl(params: ChapterParams): UrlDto = io { UrlDto(httpSource(params.sourceId).getChapterUrl(params.chapter.toSChapter())) }

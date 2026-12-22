@@ -32,7 +32,7 @@ import kotlin.test.assertTrue
 /**
  * An extension that renders its offscreen reader WebView on a private virtual display: the WebView goes into a
  * Presentation on a display that feeds an ImageReader drained by a HandlerThread, and the whole setup goes away when
- * the WebView leaves its parent, as the teardown of upstream's WebView helpers removes it before destroying it.
+ * the WebView leaves its parent, as the extensions' WebView helpers remove it before destroying it.
  * Runs on the host's main Looper with the app's Application context and an app-backed WebView.
  */
 class VirtualDisplayWebViewTest {

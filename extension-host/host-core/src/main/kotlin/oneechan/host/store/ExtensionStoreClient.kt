@@ -12,6 +12,7 @@ package oneechan.host.store
  * without its database.
  */
 
+import eu.kanade.tachiyomi.network.HttpException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.protobuf.ProtoBuf
 import okhttp3.OkHttpClient
@@ -32,6 +33,7 @@ import java.util.zip.GZIPInputStream
  *  - legacy repos: `.../index.min.json` (+ sibling `repo.json` for metadata),
  *  - legacy `repo.json` that points to an `index_v2`,
  *  - Mihon extension stores (`index.pb` protobuf, optionally gzip, or the JSON equivalent),
+ *  - repos that dropped their legacy files: `index.min.json` and `repo.json` lead to the sibling that is left,
  *  - stores whose extension list lives at a separate `extensionListUrl`.
  */
 class ExtensionStoreClient(
@@ -39,7 +41,27 @@ class ExtensionStoreClient(
     private val json: Json,
     private val protoBuf: ProtoBuf = ProtoBuf,
 ) {
+    /** The store at [indexUrl], or at the newer index next to it when a legacy [indexUrl] no longer exists. */
     suspend fun fetchStore(indexUrl: String): ExtensionStore {
+        val gone =
+            try {
+                return fetchStoreAt(indexUrl)
+            } catch (e: HttpException) {
+                if (e.code !in GONE) throw e
+                e
+            }
+        val file = indexUrl.substringAfterLast('/')
+        for (sibling in LEGACY_FILES.dropWhile { it != file }.drop(1)) {
+            try {
+                return fetchStoreAt(indexUrl.removeSuffix(file) + sibling)
+            } catch (e: HttpException) {
+                if (e.code !in GONE) throw e
+            }
+        }
+        throw gone
+    }
+
+    private suspend fun fetchStoreAt(indexUrl: String): ExtensionStore {
         val bytes = fetch(indexUrl)
         var resolvedIndexUrl = indexUrl
         val networkStore: BaseNetworkExtensionStore =
@@ -63,7 +85,7 @@ class ExtensionStoreClient(
             }
 
         val indexV2 = (networkStore as? NetworkLegacyExtensionRepo)?.indexV2
-        if (indexV2 != null) return fetchStore(indexV2)
+        if (indexV2 != null) return fetchStoreAt(indexV2)
         return networkStore.toExtensionStore(resolvedIndexUrl)
     }
 
@@ -104,6 +126,13 @@ class ExtensionStoreClient(
     }
 
     private suspend fun fetch(url: String): ByteArray = client().getBytesWithFallback(url).gunzipIfNeeded()
+
+    private companion object {
+        val GONE = setOf(404, 410)
+
+        /** Where a repo's index has lived, oldest first. */
+        val LEGACY_FILES = listOf("index.min.json", "repo.json", "index.pb")
+    }
 }
 
 internal fun ByteArray.gunzipIfNeeded(): ByteArray =

@@ -70,8 +70,8 @@ above.
 | Command (in `extension-host/`) | What it runs |
 |---|---|
 | `./gradlew test` | Unit tests, offline. |
-| `./gradlew :host-core:test -Plive --tests '*ExtensionHostLiveTest*'` | End to end against real repos and sites (network). |
-| `./gradlew :host-core:test -Pbulk --tests '*BulkScanTest*'` | Installs every extension of a repo and writes a report of what fails to `host-core/build/reports/bulk-scan/`. `-PbulkRepo=<url>`, `-PbulkLimit=N` and `-PbulkApk=true` adjust it. |
+| `./gradlew :host-core:test -Plive --tests '*ExtensionHostLiveTest*'` | End to end against real repos and sites (network). `-PliveRepo=<url>`, a repo with MangaDex, adds the MangaDex checks. |
+| `./gradlew :host-core:test -Pbulk -PbulkRepo=<url> --tests '*BulkScanTest*'` | Installs every extension of a repo and writes a report of what fails to `host-core/build/reports/bulk-scan/`. `-PbulkLimit=N`, `-PbulkApk=true` and `-PbulkShard=i/n` (separate JVMs, each a share of the repo) adjust it. |
 | `./gradlew :host-core:test --tests '*ContractFixturesTest*' -PupdateContract=true` | Regenerates `contract/fixtures` from the Kotlin types. |
 
 `jvm-ios/smoke-openj9-ios.sh` boots the static VM, and then the host, in a simulator without the

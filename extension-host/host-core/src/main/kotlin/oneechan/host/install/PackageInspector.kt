@@ -18,11 +18,17 @@ data class PackageMeta(
     val signatureHashes: List<String>,
 )
 
+private val floatAttribute = Regex("""\{4:(-?\d+)\}""")
+
+/** The APK parser prints a float attribute (aapt's type of an unquoted `1.6`) as `{4:<its bits>}`: the number instead. */
+internal fun manifestValue(raw: String): String =
+    floatAttribute.matchEntire(raw)?.groupValues?.get(1)?.toIntOrNull()?.let { Float.fromBits(it).toString() } ?: raw
+
 object PackageInspector {
     fun inspectApk(apk: Path): PackageMeta {
         val info = PackageTools.getPackageInfo(apk)
         val bundle = info.applicationInfo.metaData
-        val metaData = bundle?.keySet()?.associateWith { key -> bundle.get(key)?.toString().orEmpty() }.orEmpty()
+        val metaData = bundle?.keySet()?.associateWith { key -> manifestValue(bundle.get(key)?.toString().orEmpty()) }.orEmpty()
         return PackageMeta(
             packageName = info.packageName,
             versionName = info.versionName,
@@ -48,13 +54,13 @@ object PackageInspector {
             versionCode = (manifest.versionCode ?: error("Manifest has no versionCode")).toLong(),
             label = application.label,
             reqFeatures = manifest.usesFeatures.mapNotNull { it.name },
-            metaData = application.metaData.associate { it.name to it.value.orEmpty() },
+            metaData = application.metaData.associate { it.name to manifestValue(it.value.orEmpty()) },
             signatureHashes = emptyList(),
         )
     }
 
     /**
-     * SHA-256 of the signer certificate(s) of a v1-signed jar (upstream signs its JVM jars with
+     * SHA-256 of the signer certificate(s) of a v1-signed jar (repos sign their JVM jars with
      * the repo key). Every non-META-INF entry must verify and share the same signers; any unsigned
      * or tampered entry yields an empty list (the jar is then not trusted by signature).
      */

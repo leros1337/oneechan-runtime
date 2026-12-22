@@ -44,6 +44,13 @@ class InstalledRegistry(
 ) {
     private val file = AtomicJsonFile(stateDir.resolve("installed.json"), ListSerializer(InstalledRecord.serializer()), json) { emptyList() }
 
+    init {
+        // Records from before float metadata was decoded hold the raw attribute.
+        if (all().any { it.libVersion != manifestValue(it.libVersion) }) {
+            file.update { list -> list.map { it.copy(libVersion = manifestValue(it.libVersion)) } }
+        }
+    }
+
     fun all(): List<InstalledRecord> = file.read()
 
     fun get(pkgName: String): InstalledRecord? = all().firstOrNull { it.pkgName == pkgName }

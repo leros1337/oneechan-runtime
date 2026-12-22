@@ -14,7 +14,7 @@ import kotlin.coroutines.intrinsics.suspendCoroutineUninterceptedOrReturn
 /**
  * Related titles from the source website (Komikku's "related mangas").
  *
- * upstream's extension-lib 1.6 declares Komikku's API on `CatalogueSource`: `supportsRelatedMangas`,
+ * extension-lib 1.6 declares Komikku's API on `CatalogueSource`: `supportsRelatedMangas`,
  * `disableRelatedMangas`, `disableRelatedMangasBySearch` and `suspend fetchRelatedMangaList(SManga)`,
  * and its themes (Madara, MangaThemesia, ...) and many extensions implement them. The host API
  * (Suwayomi's) does not declare them, so they are found on the extension's own classes and called

@@ -220,7 +220,7 @@ from scratch with the first nine: fetch, three builds, package, app and UI test.
 | Swift, macOS (HotSpot in-process, OpenJ9 = Semeru's `lib/server/libjvm.dylib` in a child process `EmbeddedHostProbe` because one process holds one JVM; options parsing) | `swift test --package-path ios/Packages/OneechanKit --filter EmbeddedHostTests` (9 tests) |
 | Static VM in a simulator, no app: boot, workload, exec-memory audit | `./smoke-openj9-ios.sh iphonesimulator vm` |
 | The host through the app's shim in a simulator, with the bundled options (and an inserted library, as XCTest does), plus two bodies through the shim's binary channel for extension HTTP | `SHIM_DIR=<app>/ios/Packages/OneechanKit/Sources/OneechanJVM ./smoke-openj9-ios.sh iphonesimulator host` |
-| Release gate in the app: add the upstream repo, install MangaDex, load popular, open a manga | `TEST_RUNNER_ONEECHAN_EMBEDDED_UI=1 xcodebuild test ... -only-testing:OneechanUITests/EmbeddedHostUITests` |
+| Release gate in the app: add an extension repo, install MangaDex, load popular, open a manga | `TEST_RUNNER_ONEECHAN_EMBEDDED_UI=1 xcodebuild test ... -only-testing:OneechanUITests/EmbeddedHostUITests` |
 | More names the OpenJ9 runtime (screenshot attached) | `TEST_RUNNER_ONEECHAN_EMBEDDED_UI=1 xcodebuild test ... -only-testing:OneechanUITests/EmbeddedRuntimeUITests` |
 
 On a **fresh** simulator, iOS first asks "Open in “Oneechan”?" when a test opens the app's URL scheme,
@@ -237,7 +237,7 @@ Measured 2026-10-22 on an M4 Pro: Xcode 27.1, iOS 27.0 simulator "OpenJ9-iPhone1
   option parsing.
 - App on the simulator: the console prints `Extension host runtime booted`, and More shows
   "Runtime: Eclipse OpenJ9 VM 21.0.12.1" (`EmbeddedRuntimeUITests`).
-- `EmbeddedHostUITests` (upstream repo, MangaDex install, popular, details) passes on a clean
+- `EmbeddedHostUITests` (repo, MangaDex install, popular, details) passes on a clean
   install in 30.7 s.
 - `xcodebuild -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build` links Debug and
   Release for the device.

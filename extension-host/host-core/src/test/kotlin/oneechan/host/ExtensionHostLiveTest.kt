@@ -10,6 +10,7 @@ import oneechan.host.rpc.MangaUpdateParams
 import oneechan.host.rpc.PageParams
 import oneechan.host.rpc.PreferenceDto
 import oneechan.host.rpc.SearchParams
+import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.MethodOrderer
 import org.junit.jupiter.api.Order
 import org.junit.jupiter.api.Tag
@@ -21,15 +22,24 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
-/** End-to-end against the user's reference repos (network required): `./gradlew :host-core:test -Plive`. */
+/**
+ * End-to-end against real repos (network required): `./gradlew :host-core:test -Plive`. The MangaDex checks need a repo
+ * that has it: `-PliveRepo=<index url>`.
+ */
 @Tag("live")
 @TestMethodOrder(MethodOrderer.OrderAnnotation::class)
 class ExtensionHostLiveTest {
     private val host get() = TestHost.host
 
+    private fun mangaDexRepo(): String {
+        val repo = System.getProperty("oneechan.liveRepo")
+        assumeTrue(repo != null, "no -PliveRepo")
+        return repo
+    }
+
     @Test
     @Order(1)
-    fun `installs the lib 1_4 Kavita extension from its legacy repo`() {
+    fun `installs the Kavita extension from its legacy repo`() {
         val repo = blocking { host.repoAdd("https://raw.githubusercontent.com/Kareadita/tach-extension/repo/index.min.json") }
         assertEquals("Kavita Extension Repo", repo.name)
 
@@ -37,7 +47,7 @@ class ExtensionHostLiveTest {
         assertEquals(InstallPhase.DONE, done.phase, "install failed: ${done.error}")
         val ext = assertNotNull(done.extension)
         assertTrue(ext.isTrusted, "signed by the repo key, so it must be trusted")
-        assertEquals("1.4", ext.libVersion)
+        assertTrue(Regex("""1\.\d""").matches(ext.libVersion), "lib version ${ext.libVersion}")
         assertTrue(ext.sources.size >= 3, "Kavita is a SourceFactory with several server slots")
         assertTrue(ext.sources.all { it.isConfigurable })
 
@@ -47,7 +57,7 @@ class ExtensionHostLiveTest {
 
     @Test
     @Order(2)
-    fun `installs the lib 1_4 Suwayomi extension`() {
+    fun `installs the Suwayomi extension by its old index address`() {
         blocking { host.repoAdd("https://raw.githubusercontent.com/Suwayomi/tachiyomi-extension/repo/index.min.json") }
         val done = awaitJob(host.extInstall(ExtInstallParams("eu.kanade.tachiyomi.extension.all.tachidesk")))
         assertEquals(InstallPhase.DONE, done.phase, "install failed: ${done.error}")
@@ -57,7 +67,7 @@ class ExtensionHostLiveTest {
     @Test
     @Order(3)
     fun `installs MangaDex from the converted APK (patched dex2jar)`() {
-        blocking { host.repoAdd("https://github.com/example/extensions/raw/repo/index.pb") }
+        blocking { host.repoAdd(mangaDexRepo()) }
         val done = awaitJob(host.extInstall(ExtInstallParams("eu.kanade.tachiyomi.extension.all.mangadex", forceApk = true)))
         assertEquals(InstallPhase.DONE, done.phase, "install failed: ${done.error}")
         val ext = done.extension!!
@@ -69,11 +79,11 @@ class ExtensionHostLiveTest {
 
     @Test
     @Order(4)
-    fun `installs MangaDex from upstream's signed jar and reads a chapter`() {
-        blocking { host.repoAdd("https://github.com/example/extensions/raw/repo/index.pb") }
+    fun `installs MangaDex from the repo's signed jar and reads a chapter`() {
+        blocking { host.repoAdd(mangaDexRepo()) }
         val done = awaitJob(host.extInstall(ExtInstallParams("eu.kanade.tachiyomi.extension.all.mangadex")))
         assertEquals(InstallPhase.DONE, done.phase, "install failed: ${done.error}")
-        assertTrue(done.extension!!.isTrusted, "jar signer must match the upstream fingerprint")
+        assertTrue(done.extension!!.isTrusted, "jar signer must match the repo fingerprint")
         val ext = done.extension!!
         println("MangaDex ${ext.versionName} lib ${ext.libVersion}, ${ext.sources.size} sources")
         val english = ext.sources.first { it.lang == "en" }

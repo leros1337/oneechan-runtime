@@ -31,6 +31,9 @@ class RepoStoreTest {
     private val server = MockWebServer()
     private val requests = CopyOnWriteArrayList<String>()
     private lateinit var dir: Path
+
+    @Volatile
+    private var moved = false
     private val json =
         Json {
             ignoreUnknownKeys = true
@@ -52,10 +55,13 @@ class RepoStoreTest {
             object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse {
                     requests += request.url.encodedPath
+                    if (moved && request.url.encodedPath in setOf("/kavita/index.min.json", "/kavita/repo.json")) return MockResponse.Builder().code(404).build()
                     val body: ByteArray =
                         when (request.url.encodedPath) {
                             "/kavita/index.min.json" -> fixture("kavita-index.min.json")
                             "/kavita/repo.json" -> fixture("kavita-repo.json")
+                            // After a repo moved to the protobuf index: its legacy files are gone.
+                            "/kavita/index.pb" -> if (moved) fixture("suwayomi-v2-index.pb") else return MockResponse.Builder().code(404).build()
                             "/suwayomi/index.min.json" -> fixture("suwayomi-index.min.json")
                             "/suwayomi/repo.json" -> fixture("suwayomi-repo.json")
                             else -> return MockResponse.Builder().code(404).build()
@@ -144,6 +150,19 @@ class RepoStoreTest {
 
             store.setEnabled(kavitaIndex, true)
             assertTrue(store.available().any { it.name == "Kavita" })
+        }
+
+    @Test
+    fun `refresh follows a repo whose legacy index was removed`() =
+        runTest {
+            val store = store()
+            store.add(server.url("/kavita/index.min.json").toString())
+            moved = true
+            val outcome = store.refresh()
+            val index = server.url("/kavita/index.pb").toString()
+            assertEquals(emptyList(), outcome.failedRepos)
+            assertEquals(listOf(index), outcome.repos.map { it.indexUrl })
+            assertEquals(setOf(index), store.available().map { it.repoIndexUrl }.toSet())
         }
 
     @Test
